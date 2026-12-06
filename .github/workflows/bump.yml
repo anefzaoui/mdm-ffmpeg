@@ -1,0 +1,61 @@
+name: Bump ffmpeg
+
+# Weekly: is there a newer ffmpeg release (signed by FFmpeg's release key)? Then pin it on a
+# branch of its own, open a pull request, and start the build on that branch (a pull request
+# opened by this workflow's token starts no workflow by itself). Never pushes to main and never
+# tags: a person reviews, merges and tags <major.minor>-<build> to publish.
+
+on:
+  schedule:
+    - cron: '41 4 * * 2'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bump
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write        # the bump branch only
+      pull-requests: write   # its pull request
+      actions: write         # start the build on it
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look for a newer ffmpeg
+        id: bump
+        run: python3 scripts/bump.py
+      - name: Branch, pull request, build
+        if: steps.bump.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.bump.outputs.version }}
+          REPO: ${{ github.repository }}
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          branch="bump/ffmpeg-$VERSION"
+          if git ls-remote --exit-code "https://github.com/$REPO.git" "refs/heads/$branch" >/dev/null; then
+            echo "$branch exists already: nothing to do"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "Pin ffmpeg $VERSION"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/$REPO.git" "HEAD:refs/heads/$branch"
+          tag=$(python3 scripts/sources.py tag)
+          body=$(printf '%s\n' \
+            "ffmpeg $VERSION is out. scripts/bump.py pinned it in sources.txt after checking its signature against FFmpeg's release signing key and taking its SHA-256." \
+            "" \
+            "The build was started on this branch. Merge once it is green (every target built, the Windows 7 import check, scripts/test.py on every system) and the Windows builds were tried on Windows 7, then tag \`$tag\` on main to publish; then point Mister Download Manager's list at it." \
+            "" \
+            "Opened by the weekly bump workflow.")
+          gh pr create --repo "$REPO" --base "$BASE" --head "$branch" --title "Pin ffmpeg $VERSION" --body "$body"
+          gh workflow run build.yml --repo "$REPO" --ref "$branch"

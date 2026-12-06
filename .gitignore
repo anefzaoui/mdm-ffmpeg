@@ -1,0 +1,8 @@
+ffmpeg-build-*/
+out/
+sources/
+media/
+work/
+build/
+archive/
+*.tar

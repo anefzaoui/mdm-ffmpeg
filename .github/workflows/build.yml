@@ -1,0 +1,262 @@
+name: Build
+
+# Mister Download Manager's own ffmpeg (build.sh, components.txt, sources.txt): built from
+# ffmpeg's release source, its signature checked, for Windows (x64 and x86 for Windows 7 SP1 and
+# later, ARM64), Linux (x86-64, ARM64: static) and macOS (Intel, Apple silicon); every Windows
+# program's imports listed and checked against a bare Windows 7 SP1's exports; every build put
+# through every command line MDM and yt-dlp run with it (scripts/test.py) on its own system. On a
+# tag <ffmpeg major.minor>-<build> (9.1-20261207), published as a release with SHA256SUMS.txt,
+# the sources, the recipe's inputs and a build provenance attestation.
+
+on:
+  push:
+    branches: [main]
+    tags: ['[0-9]*.[0-9]*-[0-9]*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  sources:
+    name: Sources (checked)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      name: ${{ steps.name.outputs.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download every source, check its SHA-256, and ffmpeg's release signature
+        run: python3 scripts/sources.py download sources
+      - id: name
+        run: echo "name=$(python3 scripts/sources.py name)" >> "$GITHUB_OUTPUT"
+      - name: The sources, as one file (the release carries it; the compilers stay out)
+        run: |
+          name=${{ steps.name.outputs.name }}
+          rm -f sources/llvm-mingw-*
+          cp build.sh components.txt sources.txt sources/
+          tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -cf "$name-sources.tar" -C sources .
+          ls -l "$name-sources.tar"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: sources
+          path: ${{ steps.name.outputs.name }}-sources.tar
+          retention-days: 14
+
+  windows:
+    name: build-${{ matrix.target }}
+    needs: sources
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [win64, win32, winarm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends nasm meson ninja-build pkg-config zip
+      - name: Build
+        run: bash build.sh ${{ matrix.target }} out
+      - name: Imports (llvm-readobj, as dumpbin /imports lists them)
+        run: |
+          unzip -q out/*.zip -d unpacked
+          for f in unpacked/*/bin/*.exe unpacked/*/bin/*.dll; do
+            echo "== $(basename "$f")"
+            ffmpeg-build-${{ matrix.target }}/src/llvm-mingw-*/bin/llvm-readobj --coff-imports "$f" | grep -E '^\s+Name: ' | sort -u
+          done
+      - name: Windows 7 SP1 can load it (every imported function in a bare SP1's exports)
+        if: matrix.target != 'winarm64'
+        run: |
+          arch=$([ "${{ matrix.target }}" = win64 ] && echo x64 || echo x86)
+          python3 scripts/win7_imports.py check --arch "$arch" unpacked/*/bin
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: ffmpeg-${{ matrix.target }}
+          path: out/*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  linux:
+    name: build-${{ matrix.target }}
+    needs: sources
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x86_64
+            runner: ubuntu-24.04
+          - target: linux-aarch64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build in Alpine (musl, static)
+        env:
+          IMAGE: alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+        run: |
+          docker run --rm -v "$PWD:/w" -w /w "$IMAGE" sh -c '
+            apk add --no-cache bash build-base coreutils curl findutils linux-headers meson nasm \
+              ninja perl pkgconf python3 tar xz zip binutils >/dev/null &&
+            bash build.sh ${{ matrix.target }} out &&
+            chown -R '"$(id -u):$(id -g)"' out ffmpeg-build-${{ matrix.target }}'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: ffmpeg-${{ matrix.target }}
+          path: out/*.tar.xz
+          if-no-files-found: error
+          retention-days: 14
+
+  macos:
+    name: build-${{ matrix.target }}
+    needs: sources
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: macos-x86_64
+            runner: macos-15-intel
+          - target: macos-arm64
+            runner: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tools
+        run: brew install nasm meson ninja pkg-config
+      - name: Build
+        run: bash build.sh ${{ matrix.target }} out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: ffmpeg-${{ matrix.target }}
+          path: out/*.tar.xz
+          if-no-files-found: error
+          retention-days: 14
+
+  media:
+    # The test media, made by Ubuntu's full ffmpeg (H.264, HEVC, AV1, VP9, AAC, Opus, MP3...).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Media
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends ffmpeg
+          python3 scripts/test.py media ffmpeg media
+          tar -cf test-media.tar -C media .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: test-media
+          path: test-media.tar
+          retention-days: 3
+
+  test:
+    name: test-${{ matrix.target }}
+    needs: [windows, linux, macos, media]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: win64, runner: windows-2025 }
+          - { target: win32, runner: windows-2025 }
+          - { target: winarm64, runner: windows-11-arm }
+          - { target: linux-x86_64, runner: ubuntu-24.04 }
+          - { target: linux-aarch64, runner: ubuntu-24.04-arm }
+          - { target: macos-x86_64, runner: macos-15-intel }
+          - { target: macos-arm64, runner: macos-15 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: ffmpeg-${{ matrix.target }}
+          path: archive
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: test-media
+      - name: Test
+        shell: bash
+        run: |
+          mkdir -p build media
+          case "$(ls archive)" in
+            *.zip) python -m zipfile -e archive/*.zip build ;;
+            *) tar -xJf archive/*.tar.xz -C build ;;
+          esac
+          tar -xf test-media.tar -C media
+          bin=$(echo build/*/bin)
+          ls -l "$bin"
+          "$bin/ffmpeg" -hide_banner -version
+          python scripts/test.py run "$bin" media --work work
+      - name: Static on an old Linux (Ubuntu 16.04, glibc 2.23)
+        if: startsWith(matrix.target, 'linux-')
+        run: docker run --rm -v "$PWD/build:/b:ro" ubuntu:16.04 sh -c '/b/*/bin/ffmpeg -hide_banner -version && /b/*/bin/ffprobe -hide_banner -version | head -1'
+
+  release:
+    name: Release
+    needs: [sources, test]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag is this recipe's version
+        run: |
+          want=$(python3 scripts/sources.py tag)
+          [ "$TAG" = "$want" ] || { echo "tag $TAG, but sources.txt says $want"; exit 1; }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: ffmpeg-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: sources
+          path: dist
+      - name: Licences, build inputs, checksums and notes
+        run: |
+          cp LICENSE dist/LICENSE-mdm-ffmpeg.txt
+          python3 scripts/release_files.py dist "$RUNNER_TEMP/notes.md"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
+        with:
+          subject-path: |
+            dist/*.zip
+            dist/*.tar.xz
+            dist/*-sources.tar
+      - name: Publish
+        run: |
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "ffmpeg $(python3 scripts/sources.py version) for Mister Download Manager (build ${TAG#*-})" \
+            --notes-file "$RUNNER_TEMP/notes.md"
