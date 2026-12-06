@@ -133,6 +133,12 @@ export PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig" PKG_CONFIG_PATH="$PREFIX/lib/pk
 
 # zlib (PNG pictures, compressed MKV and MP4 headers), compiled from its sources as they are.
 ( cd "$WORK/src/zlib"
+  # Linux and macOS: what zlib's ./configure would set there (unistd.h and stdarg.h are present),
+  # so zlib and everything built against it see the same zconf.h.
+  if [ "$KIND" != win ]; then
+    perl -pi -e 's/^#if HAVE_UNISTD_H-0 /#if 1 /; s/^#if HAVE_STDARG_H-0 /#if 1 /' zconf.h
+    [ "$(grep -c '^#if 1 .*may be set to #if 1 by ./configure' zconf.h)" = 2 ] || { echo "zconf.h: unexpected" >&2; exit 1; }
+  fi
   for c in adler32 compress crc32 deflate gzclose gzlib gzread gzwrite infback inffast inflate \
            inftrees trees uncompr zutil; do $CC $CFLAGS -c $c.c -o $c.o; done
   $AR rcs "$PREFIX/lib/libz.a" ./*.o
