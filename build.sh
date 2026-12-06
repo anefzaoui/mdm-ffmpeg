@@ -199,7 +199,7 @@ EOF
   cross=(--cross-file "$WORK/cross-$TARGET.ini")
 fi
 ( cd "$WORK/src/dav1d"
-  meson setup build "${cross[@]}" --prefix="$PREFIX" --libdir=lib --buildtype=release \
+  meson setup build ${cross[@]+"${cross[@]}"} --prefix="$PREFIX" --libdir=lib --buildtype=release \
     --default-library=static -Denable_tools=false -Denable_tests=false >/dev/null
   ninja -C build install >/dev/null )
 
@@ -245,7 +245,7 @@ esac
 build="$WORK/src/ffmpeg/build"
 mkdir -p "$build"
 ( cd "$build"
-  ../configure --prefix="$WORK/ffmpeg" "${system[@]}" --pkg-config=pkg-config \
+  ../configure --prefix="$WORK/ffmpeg" ${system[@]+"${system[@]}"} --pkg-config=pkg-config \
     --pkg-config-flags=--static --extra-cflags="$CFLAGS" \
     --disable-everything --disable-autodetect --disable-debug --disable-doc \
     --disable-avdevice --disable-ffplay --enable-network --enable-zlib \
