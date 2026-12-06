@@ -146,7 +146,7 @@ helper builds then names the new release, and MDM updates to it.
 python3 scripts/sources.py download sources        # optional: check the signature first
 bash build.sh win64 out                            # on Linux: also win32, winarm64
 docker run --rm -v "$PWD:/w" -w /w alpine:3.25 sh -c \
-  'apk add bash build-base coreutils curl findutils linux-headers meson nasm ninja perl pkgconf python3 tar xz zip binutils && bash build.sh linux-x86_64 out'
+  'apk add bash build-base coreutils curl diffutils findutils linux-headers meson nasm ninja perl pkgconf python3 tar xz zip binutils && bash build.sh linux-x86_64 out'
 bash build.sh macos-arm64 out                      # on a Mac, with nasm, meson, ninja, pkg-config
 ```
 

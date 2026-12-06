@@ -110,7 +110,7 @@ jobs:
           IMAGE: alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
         run: |
           docker run --rm -v "$PWD:/w" -w /w "$IMAGE" sh -c '
-            apk add --no-cache bash build-base coreutils curl findutils linux-headers meson nasm \
+            apk add --no-cache bash build-base coreutils curl diffutils findutils linux-headers meson nasm \
               ninja perl pkgconf python3 tar xz zip binutils >/dev/null &&
             bash build.sh ${{ matrix.target }} out &&
             chown -R '"$(id -u):$(id -g)"' out ffmpeg-build-${{ matrix.target }}'
