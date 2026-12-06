@@ -99,6 +99,10 @@ while IFS='|' read -r name url sum for; do
   SOURCES+=("$name|$url|$sum|$for")
   if uses "$for"; then fetch "$name" "$url" "$sum"; fi
 done <"$HERE/sources.txt"
+# mdm-ffmpeg's changes to FFmpeg's release source, each explained in its file (patches/).
+for p in "$HERE"/patches/ffmpeg-*.patch; do
+  patch -d "$WORK/src/ffmpeg" -p1 --forward <"$p"
+done
 
 case "$KIND" in
   win)
@@ -295,7 +299,8 @@ cp "$src/dav1d/COPYING" "$bin/LICENSE-dav1d.txt"
   echo
   echo "The source of everything in it: the release's mdm-ffmpeg-$LINE-$BUILD-sources.tar, and"
   echo "the recipe at https://github.com/anefzaoui/mdm-ffmpeg/tree/$LINE-$BUILD (build.sh,"
-  echo "components.txt, sources.txt). Sources (SHA-256):"
+  echo "components.txt, sources.txt, and the changes to FFmpeg's source in patches/:"
+  echo "$(cd "$HERE/patches" && echo ffmpeg-*.patch)). Sources (SHA-256):"
   for s in "${SOURCES[@]}"; do
     IFS='|' read -r n u h for <<<"$s"
     if uses "$for"; then echo "  $u"; echo "    $h"; fi

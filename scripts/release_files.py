@@ -92,7 +92,7 @@ def main():
 
 **Licence:** FFmpeg is LGPL. The Windows builds are LGPL 2.1 or later; the Linux and macOS builds are LGPL 3 or later, as they contain OpenSSL 3 (Apache 2.0). No GPL part is enabled. Each archive carries its `README.txt` (versions, sources, the exact configure line) and every licence.
 
-**Source:** `{name}-sources.tar` in this release holds every source tarball below and the recipe (`build.sh`, `components.txt`, `sources.txt`); no patches are applied.
+**Source:** `{name}-sources.tar` in this release holds every source tarball below and the recipe (`build.sh`, `components.txt`, `sources.txt`, and `patches/`: mdm-ffmpeg's changes to FFmpeg's release source, each explained in its file).
 {src}
 {tool}
 

@@ -41,7 +41,7 @@ jobs:
         run: |
           name=${{ steps.name.outputs.name }}
           rm -f sources/llvm-mingw-*
-          cp build.sh components.txt sources.txt sources/
+          cp -r build.sh components.txt sources.txt patches sources/
           tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -cf "$name-sources.tar" -C sources .
           ls -l "$name-sources.tar"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2

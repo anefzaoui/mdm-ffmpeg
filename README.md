@@ -53,7 +53,9 @@ Windows has) for Windows 7 (`_WIN32_WINNT=0x0601`), with C++ and threads linked 
 build, each function each program and DLL imports is looked up in what a bare Windows 7 SP1
 really exports (its DLLs' export tables, x64 and x86, in [`pins/`](pins);
 [`scripts/win7_imports.py`](scripts/win7_imports.py)), and the build fails on anything newer.
-HTTPS uses Windows' own Schannel.
+HTTPS uses Windows' own Schannel; on Windows 7, which leaves TLS 1.1 and 1.2 off unless a program
+asks for them, ffmpeg asks for them
+([`patches/ffmpeg-schannel-tls12-windows7.patch`](patches/ffmpeg-schannel-tls12-windows7.patch)).
 
 The ARM64 build uses the Universal C Runtime, which every Windows on ARM has.
 
@@ -88,7 +90,8 @@ FFmpeg is licensed under the GNU Lesser General Public License. **No GPL part is
 
 Each archive's `bin/` carries every licence (`LICENSE-*.txt`). **Source:** each release carries
 `mdm-ffmpeg-<version>-sources.tar`, every source tarball it was built from (FFmpeg's own release
-tarball, unpatched, and each library's) with this recipe; its `README.txt` and the release
+tarball and each library's) with this recipe and the one change made to FFmpeg's source
+([`patches/`](patches), applied by `build.sh`); its `README.txt` and the release
 notes give each source's address and SHA-256, and the configure line. You can rebuild it with
 `build.sh` (below) or relink it against your own build of FFmpeg's libraries (the Windows DLLs
 are FFmpeg's own `avcodec`, `avformat`... libraries).
@@ -110,7 +113,7 @@ on a tag to publish:
    each SHA-256 again before it unpacks anything.
 2. **Windows** (x64, x86, ARM64): [`build.sh`](build.sh) with llvm-mingw (pinned, SHA-256
    checked) on Ubuntu: zlib, LAME, Opus, libvpx, OpenH264 and dav1d as static libraries, then
-   FFmpeg with only the components above, its libraries as DLLs shared by `ffmpeg.exe` and
+   FFmpeg, with [`patches/`](patches) applied, with only the components above, its libraries as DLLs shared by `ffmpeg.exe` and
    `ffprobe.exe`. Then: every component asked for is in; the programs need nothing but Windows'
    own DLLs (listed with `llvm-readobj --coff-imports`, as `dumpbin /imports` would); and, for
    x64 and x86, every imported function is in a bare Windows 7 SP1.

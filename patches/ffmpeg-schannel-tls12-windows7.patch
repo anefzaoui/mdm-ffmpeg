@@ -1,0 +1,29 @@
+HTTPS on Windows 7: ask Schannel for TLS 1.0, 1.1 and 1.2.
+
+FFmpeg's Schannel client leaves grbitEnabledProtocols at 0, "the system's defaults". On Windows 7
+those are TLS 1.0 only (TLS 1.1 and 1.2 are there but off by default for clients), and most HTTPS
+servers now refuse TLS 1.0, so ffmpeg's HTTPS (yt-dlp's live recordings, for one) fails there.
+On Windows 7 and older (GetVersion() below 6.2) the client now asks for TLS 1.0, 1.1 and 1.2;
+every later Windows keeps its own defaults, TLS 1.3 included. DTLS and servers are unchanged.
+
+--- a/libavformat/tls_schannel.c
++++ b/libavformat/tls_schannel.c
+@@ -1174,6 +1174,18 @@
+         if (s->is_dtls)
+             schannel_cred.grbitEnabledProtocols = SP_PROT_DTLS1_X_CLIENT;
+ #endif
++        /* mdm-ffmpeg: Windows 7 (and Vista) leave TLS 1.1 and 1.2 off for a client that asks for
++         * the system's default protocols, so most HTTPS servers refuse it; ask for them there.
++         * Later Windows keep their own defaults (TLS 1.3 included). GetVersion() reports 6.1 on
++         * Windows 7 and at least 6.2 on every later Windows. */
++        if (!schannel_cred.grbitEnabledProtocols) {
++            DWORD version = GetVersion();
++            if (LOBYTE(LOWORD(version)) < 6 ||
++                (LOBYTE(LOWORD(version)) == 6 && HIBYTE(LOWORD(version)) < 2))
++                schannel_cred.grbitEnabledProtocols = SP_PROT_TLS1_0_CLIENT |
++                                                      SP_PROT_TLS1_1_CLIENT |
++                                                      SP_PROT_TLS1_2_CLIENT;
++        }
+     }
+ 
+     /* Get credential handle */
